@@ -6,6 +6,12 @@ on:
     branches:
       - dev
 
+# Shared with the Dependency release workflow, so this never edits a draft while that one
+# publishes it, and two pushes close together don't each create a draft.
+concurrency:
+  group: release-publication
+  queue: max
+
 permissions:
   # Create and update the draft release
   contents: write

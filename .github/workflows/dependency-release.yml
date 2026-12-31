@@ -18,10 +18,11 @@ on:
         type: boolean
         default: true
 
-# One release at a time
+# One release at a time, and never while Release Drafter runs: it could turn the release this
+# publishes back into a draft. The queue keeps a push to dev from cancelling a waiting run.
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
+  group: release-publication
+  queue: max
 
 # GITHUB_TOKEN only needs to read the repo; the job adds what it needs
 permissions:
@@ -198,12 +199,12 @@ jobs:
             exit 1
           fi
 
-          # Release Drafter keeps one draft for the next release, named like v1.2.3, with the
+          # Release Drafter keeps one draft for the next release, tagged like v1.2.3, with the
           # template's heading. When only Dependabot PRs are unreleased it lists the same updates,
           # so publish it with these notes instead of leaving a second release for the same
           # version. It makes a new draft on the next push to dev. Any other draft is left alone.
           draft=$(gh api "repos/$REPO/releases" --paginate \
-            --jq '.[] | select(.draft and ((.name // "") | test("^v[0-9]+[.][0-9]+[.][0-9]+$")) and ((.body // "") | startswith("## What’s Changed"))) | .id' | head -n 1)
+            --jq '.[] | select(.draft and .tag_name == env.TAG and ((.body // "") | startswith("## What’s Changed"))) | .id' | head -n 1)
           if [ -n "$draft" ]; then
             gh api -X PATCH "repos/$REPO/releases/$draft" \
               -f tag_name="$TAG" -f target_commitish="$SHA" -f name="$TAG" \
