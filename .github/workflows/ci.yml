@@ -5,6 +5,13 @@ on:
   push:
     branches:
       - dev
+  # The release workflow builds and tests a release's tag with these same jobs.
+  workflow_call:
+    inputs:
+      release-tag:
+        description: The tag being released, which sets the extension's version
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -27,12 +34,31 @@ jobs:
           node-version: "22"
           cache: npm
 
+      - name: Set the version from the release tag
+        if: inputs.release-tag != ''
+        env:
+          TAG: ${{ inputs.release-tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The release tag must look like v1.2.3, got '$TAG'"
+            exit 1
+          fi
+          npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+
       - name: Install dependencies
         run: npm ci
 
-      # The same build that `vsce publish` runs.
-      - name: Build
-        run: npm run webpack
+      # Runs the webpack build first, through vscode:prepublish.
+      - name: Build and package
+        run: npm run package
+
+      - name: Upload the extension
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vsix
+          path: esphome-vscode.vsix
+          if-no-files-found: error
+          retention-days: 7
 
   test:
     name: Test

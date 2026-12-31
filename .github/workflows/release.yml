@@ -1,0 +1,125 @@
+name: Release
+
+# Publishing a GitHub release builds and tests its tag, attaches the .vsix to the
+# release and publishes the same file to the registries that are turned on. See PUBLISH.md.
+#
+# A release that another workflow publishes with GITHUB_TOKEN doesn't trigger the release
+# event. For one of those, run this workflow by hand or with `gh workflow run`, from the tag.
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Check the release
+    runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      # A manual run could start from a branch, or from a tag that isn't released
+      - name: Check that this is a published release's tag
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "::error::Run this workflow from a release's tag, not $GITHUB_REF"
+            exit 1
+          fi
+          read -r draft prerelease <<< "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"')"
+          if [ "$draft" != "false" ]; then
+            echo "::error::$GITHUB_REF_NAME has no published release"
+            exit 1
+          fi
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: release
+    uses: ./.github/workflows/ci.yml
+    with:
+      release-tag: ${{ github.ref_name }}
+
+  attach:
+    name: Attach to the release
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      # Upload the .vsix to the release
+      contents: write
+    steps:
+      - name: Download the extension
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vsix
+
+      - name: Attach the extension
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" esphome-vscode.vsix --clobber --repo "$GITHUB_REPOSITORY"
+
+  # The publishing jobs use trusted publishing: the registry exchanges GitHub's OIDC token
+  # for a short-lived one, so there are no publishing secrets. They install with
+  # --ignore-scripts so that no dependency's install script runs where it could request
+  # that token. Each registry has its own job, so one can be rerun without the other.
+  open-vsx:
+    name: Publish to Open VSX
+    needs: [release, ci]
+    if: vars.PUBLISH_TO_OPEN_VSX == 'true' && needs.release.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install the publishing tools
+        run: npm ci --ignore-scripts
+
+      - name: Download the extension
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vsix
+
+      - name: Publish
+        run: npx ovsx publish --trusted-publishing --skip-duplicate --packagePath esphome-vscode.vsix
+
+  marketplace:
+    name: Publish to the Visual Studio Marketplace
+    needs: [release, ci]
+    if: vars.PUBLISH_TO_MARKETPLACE == 'true' && needs.release.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install the publishing tools
+        run: npm ci --ignore-scripts
+
+      - name: Download the extension
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vsix
+
+      - name: Publish
+        run: npx vsce publish --oidc --skip-duplicate --packagePath esphome-vscode.vsix
