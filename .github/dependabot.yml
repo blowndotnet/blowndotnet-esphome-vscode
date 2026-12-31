@@ -13,3 +13,8 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # Must not be newer than engines.vscode (^1.109.0), or vsce refuses to package the
+      # extension. Raise both together when the minimum VS Code version goes up.
+      - dependency-name: "@types/vscode"
+        versions: [">=1.110.0"]
