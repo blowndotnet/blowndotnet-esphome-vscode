@@ -1,0 +1,78 @@
+name-template: "v$RESOLVED_VERSION"
+tag-template: "v$RESOLVED_VERSION"
+categories:
+  # Left out of the draft and of the version
+  - type: "pre-exclude"
+    when:
+      labels:
+        - "invalid"
+        - "wontfix"
+
+  # Sections of the release notes
+  - title: "🚨 Breaking Changes"
+    when:
+      labels:
+        - "breaking-change"
+  - title: "🚀 Features"
+    when:
+      labels:
+        - "feature"
+        - "enhancement"
+  - title: "🐛 Bug Fixes"
+    when:
+      labels:
+        - "fix"
+        - "bugfix"
+        - "bug"
+  - title: "📚 Documentation"
+    when:
+      labels:
+        - "documentation"
+  - title: "🧰 Maintenance"
+    when:
+      labels:
+        - "chore"
+  # Dependabot updates ship with whichever release comes next, so that release lists them. When
+  # nothing else is unreleased, the Dependency release workflow releases them with its own notes.
+  - title: "⬆️ Dependencies"
+    when:
+      labels:
+        - "dependencies"
+
+  # The next version: the highest increment any change matches wins, and a release with no
+  # major or minor change is a patch release. Dependabot's major and minor labels are about the
+  # dependency's version, so its PRs only ever count as a patch: exclusive keeps them from the
+  # rules after it.
+  - type: "version-resolver"
+    semver-increment: "patch"
+    exclusive: true
+    when:
+      labels:
+        - "dependencies"
+  - type: "version-resolver"
+    semver-increment: "major"
+    when:
+      labels:
+        - "major"
+        - "breaking-change"
+  - type: "version-resolver"
+    semver-increment: "minor"
+    when:
+      labels:
+        - "minor"
+        - "feature"
+        - "enhancement"
+  - type: "version-resolver"
+    semver-increment: "patch"
+# Keeps a package such as @types/node in a title from becoming a mention
+change-title-escapes: "@"
+change-template: "- $CHANGE_TITLE @$CHANGE_AUTHOR ($CHANGE_REFERENCE)"
+# A bot's name comes as a link, which the @ before it breaks. This writes it as the Dependency
+# release workflow does.
+replacers:
+  - search: '/@\[dependabot\[bot\]\]\([^)]*\)/g'
+    replace: "@dependabot"
+template: |
+  ## What’s Changed
+
+  $CHANGES

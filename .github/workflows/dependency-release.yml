@@ -1,0 +1,281 @@
+name: Dependency release
+
+# Every Monday, releases the Dependabot updates merged since the last release as a patch
+# version. It releases only when every change since the last release came from a Dependabot
+# PR: if any other change is unreleased, it does nothing, so features still go out in a
+# release you publish yourself with your own notes. When that leaves Dependabot updates
+# waiting, an issue labelled dependency-release says so; it closes once nothing is waiting.
+#
+# A release published with GITHUB_TOKEN doesn't trigger the "release" event, so this starts
+# the Release workflow itself, which builds, tests and publishes that tag.
+on:
+  schedule:
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report what would be released"
+        type: boolean
+        default: true
+
+# One release at a time, and never while Release Drafter runs: it could turn the release this
+# publishes back into a draft. The queue keeps a push to dev from cancelling a waiting run.
+concurrency:
+  group: release-publication
+  queue: max
+
+# GITHUB_TOKEN only needs to read the repo; the job adds what it needs
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release dependency updates
+    if: github.repository == 'blowndotnet/blowndotnet-esphome-vscode'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Create the tag and release
+      contents: write
+      # Read which PR each commit came from
+      pull-requests: read
+      # Open and close the issue about waiting dependency updates
+      issues: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      # Who the issue is assigned to. Not the repository owner: that's an organization, which
+      # can't be assigned to an issue
+      ASSIGNEE: jlusky
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # A scheduled run has no inputs, so it always releases
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+    steps:
+      - name: 🔍 Find the changes since the last release
+        id: changes
+        run: |
+          set -euo pipefail
+          # The first release is published by hand: it sets the version the next ones count from
+          if ! latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2> latest-error.txt); then
+            if grep -q "HTTP 404" latest-error.txt; then
+              echo "::notice::Nothing has been released yet. Publish the first release yourself."
+              {
+                echo "release=false"
+                echo "waiting=false"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            cat latest-error.txt
+            echo "::error::Couldn't read the latest release"
+            exit 1
+          fi
+          if ! [[ "$latest" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::The latest release tag must look like v1.2.3, got '$latest'"
+            exit 1
+          fi
+          next="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+
+          # Release exactly this commit, even if dev moves on while the workflow runs
+          sha=$(gh api "repos/$REPO/commits/dev" --jq .sha)
+          commits=$(gh api "repos/$REPO/compare/$latest...$sha" --paginate --jq '.commits[].sha')
+          if [ -z "$commits" ]; then
+            echo "Nothing has changed since $latest."
+            {
+              echo "release=false"
+              echo "waiting=false"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Sort the unreleased commits into Dependabot PRs and everything else. A commit with
+          # no PR, or from anyone else's PR, leaves the release to you.
+          dependabot=""
+          : > others.md
+          for commit in $commits; do
+            pr=$(gh api "repos/$REPO/commits/$commit/pulls" \
+              --jq '[.[] | select(.merged_at != null and .base.ref == "dev")] | first // empty | "\(.number) \(.user.login)"')
+            if [ -z "$pr" ]; then
+              echo "- Commit ${commit:0:8}, which isn't from a merged PR" >> others.md
+              continue
+            fi
+            read -r number author <<< "$pr"
+            if [ "$author" = "dependabot[bot]" ]; then
+              dependabot="$dependabot $number"
+            else
+              # No @, so the issue doesn't notify every PR author
+              echo "- #$number by $author" >> others.md
+            fi
+          done
+          dependabot=$(printf '%s\n' $dependabot | sort -nu)
+          # A PR with several commits is listed once, in merge order
+          awk '!seen[$0]++' others.md > others-unique.md
+
+          # $1 goes before each author: "@" in the release notes, "by " in the issue, which
+          # mentions no one
+          list_updates() {
+            for number in $dependabot; do
+              gh api "repos/$REPO/pulls/$number" \
+                --jq '[.title, (.user.login | rtrimstr("[bot]")), (.number | tostring)] | join("\t")' |
+                while IFS=$'\t' read -r title author pr_number; do
+                  echo "- $title $1$author (#$pr_number)"
+                done
+            done
+          }
+
+          if [ -s others-unique.md ]; then
+            echo "::notice::Changes other than Dependabot updates aren't released yet, so there's no dependency release this time. Publish the next release yourself."
+            cat others-unique.md
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            if [ -z "$dependabot" ]; then
+              echo "waiting=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # Dependabot updates are merged but can't ship until you publish a release
+            {
+              echo "The weekly dependency release skipped, because changes other than Dependabot updates aren't released yet. Publish the next release yourself to ship these dependency updates too."
+              echo
+              echo "## Dependency updates waiting"
+              echo
+              list_updates "by "
+              echo
+              echo "## Other unreleased changes"
+              echo
+              cat others-unique.md
+              echo
+              echo "Last checked by [this run]($RUN_URL). This issue closes when the next dependency release runs and nothing is waiting."
+            } > issue.md
+            echo "waiting=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          {
+            echo "## What’s Changed"
+            echo
+            echo "## ⬆️ Dependencies"
+            echo
+            list_updates "@"
+          } > notes.md
+
+          echo "Releasing $next from $sha with:"
+          cat notes.md
+          {
+            echo "release=true"
+            echo "waiting=false"
+            echo "tag=$next"
+            echo "sha=$sha"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 🏷 Publish the release
+        id: publish
+        if: steps.changes.outputs.release == 'true' && env.DRY_RUN != 'true'
+        env:
+          TAG: ${{ steps.changes.outputs.tag }}
+          SHA: ${{ steps.changes.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft 2>/dev/null | grep -qx false; then
+            echo "::error::$TAG is already released"
+            exit 1
+          fi
+
+          # The tag may already exist without a release (pushed by hand, or left by a deleted
+          # release). Publishing would then release whatever commit it points to, not $SHA.
+          if ref=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha' 2> ref-error.txt); then
+            read -r type tagged <<< "$ref"
+            # An annotated tag points to a tag object; follow it to the commit
+            if [ "$type" = "tag" ]; then
+              tagged=$(gh api "repos/$REPO/git/tags/$tagged" --jq .object.sha)
+            fi
+            if [ "$tagged" != "$SHA" ]; then
+              echo "::error::The tag $TAG already exists on $tagged, not $SHA. Delete it or release it by hand."
+              exit 1
+            fi
+          elif ! grep -q "HTTP 404" ref-error.txt; then
+            cat ref-error.txt
+            echo "::error::Couldn't check whether the tag $TAG exists"
+            exit 1
+          fi
+
+          # Release Drafter keeps one draft for the next release, tagged like v1.2.3, with the
+          # template's heading. When only Dependabot PRs are unreleased it lists the same updates,
+          # so publish it with these notes instead of leaving a second release for the same
+          # version. It makes a new draft on the next push to dev. Any other draft is left alone.
+          draft=$(gh api "repos/$REPO/releases" --paginate \
+            --jq '.[] | select(.draft and .tag_name == env.TAG and ((.body // "") | startswith("## What’s Changed"))) | .id' | head -n 1)
+          if [ -n "$draft" ]; then
+            gh api -X PATCH "repos/$REPO/releases/$draft" \
+              -f tag_name="$TAG" -f target_commitish="$SHA" -f name="$TAG" \
+              -f body="$(cat notes.md)" -F draft=false -f make_latest=true > /dev/null
+          else
+            gh release create "$TAG" --repo "$REPO" --target "$SHA" --title "$TAG" \
+              --notes-file notes.md --latest
+          fi
+          echo "Published $TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      # One open issue, labelled dependency-release, tells you dependency updates are waiting.
+      # It's created (and assigned to you) the first week they wait, and updated quietly after.
+      - name: 📣 Report the waiting dependency updates
+        if: steps.changes.outputs.waiting == 'true' && env.DRY_RUN != 'true'
+        run: |
+          set -euo pipefail
+          gh label create dependency-release --repo "$REPO" --color 0366d6 --force \
+            --description "Dependency updates waiting for a release" > /dev/null
+          issue=$(gh issue list --repo "$REPO" --label dependency-release --state open \
+            --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --repo "$REPO" --body-file issue.md > /dev/null
+            echo "Updated #$issue"
+          else
+            gh issue create --repo "$REPO" --title "Dependency updates are waiting for a release" \
+              --label dependency-release --assignee "$ASSIGNEE" --body-file issue.md
+          fi
+
+      # Runs after a successful dependency release, or when nothing is waiting any more
+      # (for example, after you published a release yourself)
+      - name: ✅ Close the waiting dependency updates issue
+        if: steps.changes.outputs.waiting == 'false' && env.DRY_RUN != 'true'
+        env:
+          TAG: ${{ steps.publish.outputs.tag }}
+        # After a release, the publish job needs this job to succeed, so a problem with the
+        # issue is only a warning and never stops the extension from being published
+        run: |
+          set -uo pipefail
+          if ! issues=$(gh issue list --repo "$REPO" --label dependency-release --state open \
+            --json number --jq '.[].number'); then
+            echo "::warning::Couldn't look for the waiting dependency updates issue. Close it yourself if it's open."
+            exit 0
+          fi
+          if [ -n "$TAG" ]; then
+            comment="Released in $TAG."
+          else
+            comment="No dependency updates are waiting for a release any more."
+          fi
+          for issue in $issues; do
+            if ! gh issue close "$issue" --repo "$REPO" --comment "$comment"; then
+              echo "::warning::Couldn't close #$issue. Close it yourself."
+            fi
+          done
+
+  # A separate job, so if starting the build fails after the release is published, "Re-run
+  # failed jobs" retries it with the same tag. A new run wouldn't: it finds nothing unreleased.
+  # To publish a tag by hand, run the Release workflow from the tag.
+  publish:
+    name: Build, test and publish the extension
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Start the Release workflow
+      actions: write
+    steps:
+      - name: 🚀 Start the Release workflow for the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh workflow run release.yml --repo "$REPO" --ref "$TAG"

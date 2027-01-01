@@ -1,0 +1,28 @@
+name: Release Drafter
+
+# yamllint disable-line rule:truthy
+on:
+  push:
+    branches:
+      - dev
+
+# Shared with the Dependency release workflow, so this never edits a draft while that one
+# publishes it, and two pushes close together don't each create a draft.
+concurrency:
+  group: release-publication
+  queue: max
+
+permissions:
+  # Create and update the draft release
+  contents: write
+  # Read merged pull requests to build the release notes
+  pull-requests: read
+
+jobs:
+  update_release_draft:
+    if: github.repository == 'blowndotnet/blowndotnet-esphome-vscode'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
