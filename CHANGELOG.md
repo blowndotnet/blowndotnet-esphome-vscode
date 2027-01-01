@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- First release of the blowndotnet fork, as `blown.esphome-vscode`. It has the same features as v2026.4.0 of the original.
+- Updated dependencies
+
 ## v2026.4.0 - 2026-4-24
 
 - Fix to validate file already opened when loading vscode 

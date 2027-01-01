@@ -1,8 +1,14 @@
-# ESPHome VSCode plugin
+# ESPHome (blowndotnet)
 
 This plugin provides validation, completion and hover help for ESPHome Yaml files.
 
 ![Plugin Preview](preview.gif)
+
+## About this fork
+
+This is a fork of [esphome/esphome-vscode](https://github.com/esphome/esphome-vscode), with automated releases and regular dependency updates. It is not an official ESPHome extension.
+
+It is a separate extension, `blown.esphome-vscode`, and does not update the original. If you are switching from the original, uninstall or disable `ESPHome.esphome-vscode` first, because the two can't run together. Your `esphome.*` settings and file associations keep working.
 
 ## Configuration and usage
 
@@ -40,7 +46,7 @@ From here you can search for, and select the `ESPHome` language. Or you can conf
 
 ### Feedback
 
-Please submit your issues to https://github.com/esphome/esphome-vscode/issues
+Please submit your issues to https://github.com/blowndotnet/blowndotnet-esphome-vscode/issues
 
 ## Contributing
 

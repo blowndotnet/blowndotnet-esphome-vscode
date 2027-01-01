@@ -164,8 +164,8 @@ mkdir -p config
 esphome config/ dashboard
 
 # In another window
-git clone https://github.com/esphome/esphome-vscode
-cd esphome-vscode
+git clone https://github.com/blowndotnet/blowndotnet-esphome-vscode
+cd blowndotnet-esphome-vscode
 npm install
 code .
 # The usual vscode editing process, launch with F5
