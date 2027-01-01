@@ -1,9 +1,8 @@
 # Changelog
 
-## Unreleased
+Changes in this fork are listed with its [releases on GitHub](https://github.com/blowndotnet/blowndotnet-esphome-vscode/releases). The first one has the same features as v2026.4.0 of the original, with updated dependencies.
 
-- First release of the blowndotnet fork, as `blown.esphome-vscode`. It has the same features as v2026.4.0 of the original.
-- Updated dependencies
+The versions below are from the original extension.
 
 ## v2026.4.0 - 2026-4-24
 

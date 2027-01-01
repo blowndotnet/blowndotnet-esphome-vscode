@@ -1,7 +1,8 @@
+# The workflow passes the version, which comes from the date. See scripts/next-version.sh.
 name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
 categories:
-  # Left out of the draft and of the version
+  # Left out of the draft
   - type: "pre-exclude"
     when:
       labels:
@@ -38,32 +39,6 @@ categories:
     when:
       labels:
         - "dependencies"
-
-  # The next version: the highest increment any change matches wins, and a release with no
-  # major or minor change is a patch release. Dependabot's major and minor labels are about the
-  # dependency's version, so its PRs only ever count as a patch: exclusive keeps them from the
-  # rules after it.
-  - type: "version-resolver"
-    semver-increment: "patch"
-    exclusive: true
-    when:
-      labels:
-        - "dependencies"
-  - type: "version-resolver"
-    semver-increment: "major"
-    when:
-      labels:
-        - "major"
-        - "breaking-change"
-  - type: "version-resolver"
-    semver-increment: "minor"
-    when:
-      labels:
-        - "minor"
-        - "feature"
-        - "enhancement"
-  - type: "version-resolver"
-    semver-increment: "patch"
 # Keeps a package such as @types/node in a title from becoming a mention
 change-title-escapes: "@"
 change-template: "- $CHANGE_TITLE @$CHANGE_AUTHOR ($CHANGE_REFERENCE)"
