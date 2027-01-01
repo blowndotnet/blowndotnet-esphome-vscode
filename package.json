@@ -1,6 +1,6 @@
 {
   "name": "esphome-vscode",
-  "displayName": "ESPHome",
+  "displayName": "ESPHome (blowndotnet)",
   "description": "Provide instant validation of ESPHome configuration files",
   "version": "2026.4.0",
   "private": true,
@@ -11,12 +11,16 @@
   "engines": {
     "vscode": "^1.109.0"
   },
-  "publisher": "ESPHome",
+  "publisher": "blown",
   "icon": "esphome128.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/esphome/esphome-vscode.git"
+    "url": "https://github.com/blowndotnet/blowndotnet-esphome-vscode.git"
   },
+  "bugs": {
+    "url": "https://github.com/blowndotnet/blowndotnet-esphome-vscode/issues"
+  },
+  "homepage": "https://github.com/blowndotnet/blowndotnet-esphome-vscode#readme",
   "categories": [
     "Other"
   ],
