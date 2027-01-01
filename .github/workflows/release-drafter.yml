@@ -49,16 +49,17 @@ jobs:
             fi
           fi
           from=""
-          if ! latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2> latest-error.txt); then
+          if ! gh api "repos/$REPO/releases/latest" --silent 2> latest-error.txt; then
             if ! grep -q "HTTP 404" latest-error.txt; then
               cat latest-error.txt
               echo "::error::Couldn't read the latest release"
               exit 1
             fi
-            latest=""
             from="$FORK_POINT"
           fi
-          version=$(bash .github/scripts/next-version.sh "$latest")
+          # Pre-releases count too, as their versions are taken
+          tags=$(gh api "repos/$REPO/releases" --paginate --jq '.[] | select(.draft | not) | .tag_name')
+          version=$(bash .github/scripts/next-version.sh <<< "$tags")
           echo "The next version is $version"
           {
             echo "version=$version"

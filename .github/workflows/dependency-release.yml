@@ -77,7 +77,9 @@ jobs:
             echo "::error::Couldn't read the latest release"
             exit 1
           fi
-          next="v$(bash .github/scripts/next-version.sh "$latest")"
+          # Pre-releases count too, as their versions are taken
+          tags=$(gh api "repos/$REPO/releases" --paginate --jq '.[] | select(.draft | not) | .tag_name')
+          next="v$(bash .github/scripts/next-version.sh <<< "$tags")"
 
           # Release exactly this commit, even if dev moves on while the workflow runs
           sha=$(gh api "repos/$REPO/commits/dev" --jq .sha)
