@@ -1,9 +1,9 @@
 name: Dependency release
 
-# Every Monday, releases the Dependabot updates merged since the last release as a patch
-# version. It releases only when every change since the last release came from a Dependabot
-# PR: if any other change is unreleased, it does nothing, so features still go out in a
-# release you publish yourself with your own notes. When that leaves Dependabot updates
+# Every Monday, releases the Dependabot updates merged since the last release, with the next
+# version from scripts/next-version.sh. It releases only when every change since the last
+# release came from a Dependabot PR: if any other change is unreleased, it does nothing, so
+# features still go out in a release you publish yourself. When that leaves Dependabot updates
 # waiting, an issue labelled dependency-release says so; it closes once nothing is waiting.
 #
 # A release published with GITHUB_TOKEN doesn't trigger the "release" event, so this starts
@@ -54,11 +54,16 @@ jobs:
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
 
     steps:
+      - name: 📥 Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: 🔍 Find the changes since the last release
         id: changes
         run: |
           set -euo pipefail
-          # The first release is published by hand: it sets the version the next ones count from
+          # The first release is published by hand
           if ! latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2> latest-error.txt); then
             if grep -q "HTTP 404" latest-error.txt; then
               echo "::notice::Nothing has been released yet. Publish the first release yourself."
@@ -72,11 +77,9 @@ jobs:
             echo "::error::Couldn't read the latest release"
             exit 1
           fi
-          if ! [[ "$latest" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error::The latest release tag must look like v1.2.3, got '$latest'"
-            exit 1
-          fi
-          next="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+          # Pre-releases count too, as their versions are taken
+          tags=$(gh api "repos/$REPO/releases" --paginate --jq '.[] | select(.draft | not) | .tag_name')
+          next="v$(bash .github/scripts/next-version.sh <<< "$tags")"
 
           # Release exactly this commit, even if dev moves on while the workflow runs
           sha=$(gh api "repos/$REPO/commits/dev" --jq .sha)

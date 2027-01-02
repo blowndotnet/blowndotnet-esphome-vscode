@@ -5,6 +5,9 @@ on:
   push:
     branches:
       - dev
+  # The version depends on the month, so a draft left from last month needs a new one
+  schedule:
+    - cron: "5 0 1 * *"
 
 # Shared with the Dependency release workflow, so this never edits a draft while that one
 # publishes it, and two pushes close together don't each create a draft.
@@ -22,7 +25,52 @@ jobs:
   update_release_draft:
     if: github.repository == 'blowndotnet/blowndotnet-esphome-vscode'
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      # Where this fork left upstream. The first release lists the changes since then
+      FORK_POINT: eb84ed2fffff58bb7f0b074b868e601ebca593e4
     steps:
-      - uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Work out the next version
+        id: next
+        run: |
+          set -euo pipefail
+          # The monthly run only updates a draft. Without one, nothing is waiting for a release
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            drafts=$(gh api "repos/$REPO/releases" --paginate --jq '.[] | select(.draft) | .id')
+            if [ -z "$drafts" ]; then
+              echo "::notice::There is no draft to update."
+              exit 0
+            fi
+          fi
+          from=""
+          if ! gh api "repos/$REPO/releases/latest" --silent 2> latest-error.txt; then
+            if ! grep -q "HTTP 404" latest-error.txt; then
+              cat latest-error.txt
+              echo "::error::Couldn't read the latest release"
+              exit 1
+            fi
+            from="$FORK_POINT"
+          fi
+          # Pre-releases count too, as their versions are taken
+          tags=$(gh api "repos/$REPO/releases" --paginate --jq '.[] | select(.draft | not) | .tag_name')
+          version=$(bash .github/scripts/next-version.sh <<< "$tags")
+          echo "The next version is $version"
+          {
+            echo "version=$version"
+            echo "from=$from"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Update the draft
+        if: steps.next.outputs.version != ''
+        uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
+        with:
+          version: ${{ steps.next.outputs.version }}
+          from: ${{ steps.next.outputs.from }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

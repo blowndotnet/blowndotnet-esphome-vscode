@@ -6,11 +6,17 @@ registry that is turned on.
 
 ## Release a version
 
-1. Add the version to `CHANGELOG.md` and merge that to `dev`.
-2. Create a GitHub release from `dev` with a new tag such as `v2026.4.0`.
+Open the draft on the [releases page](https://github.com/blowndotnet/blowndotnet-esphome-vscode/releases),
+check its notes and publish it. Every push to `dev` updates the draft's version and notes.
 
-The version comes from the tag, so `package.json` does not need to change. The tag must look
-like `v1.2.3`. A pre-release gets the `.vsix` attached but is not sent to the registries.
+Versions are `year.month.patch`, like ESPHome's own. The first release of a month is `v2027.1.0`,
+the next one `v2027.1.1`, and the first one of the next month `v2027.2.0`. The month is in UTC.
+
+Dependabot updates don't need a release by hand. Once the first release is out, they go out every
+Monday if nothing else is unreleased.
+
+The version comes from the tag, so `package.json` does not need to change. A pre-release
+gets the `.vsix` attached but is not sent to the registries.
 
 A release that another workflow publishes with `GITHUB_TOKEN` does not start this one. Run the
 Release workflow by hand for those, and choose the tag, not a branch, to run it from.
